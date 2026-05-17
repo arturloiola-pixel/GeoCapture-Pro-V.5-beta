@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>GeoCapture Pro - Topografia em Campo</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        :root {
+            --bg-body: #111827;
+            --bg-card: #1f2937;
+            --bg-input: #111827;
+            --border-color: #374151;
+            --text-main: #f9fafb;
+            --text-muted: #9ca3af;
+            
+            --primary: #2563eb;
+            --success: #16a34a;
+            --danger: #dc2626;
+            --warning: #f97316;
+        }
+
+        * {
+            margin: 0; padding: 0; box-sizing: border-box;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg-body); color: var(--text-main);
+            padding: 16px; padding-bottom: 60px; font-size: 14px;
+        }
+
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+        .header h1 { font-size: 1.5rem; display: flex; align-items: center; gap: 10px; }
+        
+        .card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 20px; margin-bottom: 24px; }
+        .card-header { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; font-size: 1.2rem; font-weight: 600; }
+
+        label { display: block; font-weight: 600; margin-bottom: 8px; color: var(--text-main); font-size: 0.9rem; }
+        input[type="text"], input[type="number"], select, textarea {
+            width: 100%; background: var(--bg-input); border: 1px solid var(--border-color);
+            color: var(--text-main); padding: 12px; border-radius: 8px; margin-bottom: 16px; font-size: 0.95rem; outline: none;
+        }
+        input:focus, select:focus { border-color: var(--primary); }
+
+        .tags-container { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; align-items: center; }
+        .tag { background: var(--bg-input); border: 1px solid var(--border-color); padding: 6px 12px; border-radius: 20px; font-size: 0.85rem; display: flex; align-items: center; gap: 8px; }
+        .tag span { cursor: pointer; color: var(--text-muted); font-weight: bold; font-size: 1.1rem; }
+        .tag span:hover { color: var(--danger); }
+        .tag-add { background: var(--primary); color: white; border: none; width: 32px; height: 32px; border-radius: 50%; font-size: 1.2rem; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+
+        button {
+            width: 100%; padding: 14px; border-radius: 8px; border: none; font-weight: bold;
+            font-size: 1rem; cursor: pointer; display: flex; align-items: center; justify-content: center;
+            gap: 8px; transition: 0.2s; color: white;
+        }
+        button:active { transform: scale(0.98); }
+        button:disabled { opacity: 0.5; pointer-events: none; }
+        
+        .btn-primary { background: var(--primary); }
+        .btn-success { background: var(--success); }
+        .btn-danger { background: var(--danger); }
+        .btn-warning { background: var(--warning); }
+        .btn-outline { background: transparent; border: 1px solid var(--border-color); color: var(--text-main); }
+        .btn-outline-green { background: transparent; border: 1px solid var(--success); color: var(--success); }
+
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+        .capture-layout { display: grid; grid-template-columns: 280px 1fr 280px; gap: 20px; }
+        
+        @media (max-width: 900px) {
+            .capture-layout, .grid-2 { grid-template-columns: 1fr; }
+        }
+
+        .sequence-box { background: rgba(37, 99, 235, 0.15); border: 1px solid rgba(37, 99, 235, 0.3); padding: 12px; border-radius: 8px; margin-bottom: 16px; }
+        .sequence-box h4 { color: #60a5fa; margin-bottom: 4px; font-size: 1rem;}
+        .sequence-box span { color: var(--text-muted); font-size: 0.85rem;}
+
+        .checkbox-group label { display: flex; align-items: center; gap: 10px; font-weight: normal; margin-bottom: 12px; cursor: pointer; }
+        .checkbox-group input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--primary); }
+
+        .action-buttons { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; }
+        .bottom-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+
+        .camera-container {
+            position: relative; width: 100%; height: 400px; background: #000;
+            border-radius: 12px; overflow: hidden; margin-bottom: 16px;
+        }
+        .camera-container video { width: 100%; height: 100%; object-fit: cover; }
+        
+        .standby-overlay {
+            position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.8); display: flex; flex-direction: column;
+            align-items: center; justify-content: center; color: white; cursor: pointer;
+            z-index: 10;
+        }
+        .standby-overlay.hidden { display: none !important; }
+        .standby-overlay i { font-size: 3rem; margin-bottom: 10px; color: var(--text-muted); }
+
+        .gps-badge-overlay {
+            position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,0.6);
+            padding: 6px 12px; border-radius: 20px; font-size: 0.8rem; display: flex; align-items: center; gap: 6px; z-index: 5;
+        }
+        .gps-badge-overlay.active::before { content: ''; width: 8px; height: 8px; background: var(--success); border-radius: 50%; }
+        .gps-badge-overlay.error::before { content: ''; width: 8px; height: 8px; background: var(--danger); border-radius: 50%; }
+
+        .crosshair {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 60px; height: 60px; border: 2px solid rgba(255,255,255,0.7); border-radius: 50%; pointer-events: none; z-index: 5;
+        }
+        .crosshair::before, .crosshair::after { content: ''; position: absolute; background: rgba(255,255,255,0.7); }
+        .crosshair::before { top: 50%; left: -10px; right: -10px; height: 2px; transform: translateY(-50%); }
+        .crosshair::after { left: 50%; top: -10px; bottom: -10px; width: 2px; transform: translateX(-50%); }
+
+        .gallery-grid { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px; scroll-behavior: smooth; }
+        .thumb-card { min-width: 100px; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; position: relative; flex-shrink: 0; }
+        .thumb-card img { width: 100%; height: 75px; object-fit: cover; display: block; }
+        .thumb-badge { position: absolute; top: 4px; left: 4px; background: var(--primary); font-size: 0.7rem; padding: 2px 6px; border-radius: 4px; box-shadow: 0 2px 4px rgba(0,0,0,0.5); font-weight: bold;}
+        .thumb-label { text-align: center; font-size: 0.75rem; padding: 6px 0; color: var(--text-muted); background: var(--bg-card); }
+
+        .info-box { background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+        .info-box h4 { margin-bottom: 12px; font-size: 0.95rem; }
+        .text-green { color: var(--success) !important; }
+        
+        .map-placeholder { width: 100%; height: 150px; background: url('https://a.tile.openstreetmap.org/15/11830/21535.png') center/cover; border-radius: 8px; position: relative; }
+        .map-pin { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -100%); font-size: 1.5rem; text-shadow: 0 2px 4px rgba(0,0,0,0.5); }
+        
+        .data-grid { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; font-size: 0.85rem; }
+        .data-grid span:nth-child(odd) { color: var(--text-muted); }
+
+        .footer-status { position: fixed; bottom: 0; left: 0; right: 0; background: #064e3b; border-top: 1px solid var(--success); padding: 12px 20px; display: flex; justify-content: space-between; font-size: 0.85rem; z-index: 100; }
+        .hidden { display: none !important; }
+        
+        #customElementType { margin-top: -8px; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>🛰️ GeoCapture Pro</h1>
+    </div>
+
+    <div class="card" id="configSection">
+        <div class="card-header">📌 Configurar Trabalho</div>
+        
+        <div class="tags-container">
+            <div class="tag">PV <span>×</span></div>
+            <div class="tag">CX_DRENAGEM <span>×</span></div>
+            <button class="tag-add" onclick="alert('Funcionalidade de Adicionar Tag Personalizada em breve!')">+</button>
+        </div>
+
+        <div class="grid-2">
+            <div>
+                <label>Nome do Projeto</label>
+                <input type="text" id="projectName" value="Bairro_Centro_2026">
+            </div>
+            <div>
+                <label>Número Inicial (Contador)</label>
+                <input type="number" id="startCount" value="1" min="1">
+            </div>
+        </div>
+
+        <label>Sequência de Fotos por Elemento</label>
+        <select id="photosPerItem">
+            <option value="2_ext_ext">2 fotos (1.1 EXTERNA / 1.2 EXTERNA)</option>
+            <option value="2_int_ext">2 fotos (1.1 INTERNA / 1.2 EXTERNA)</option>
+            <option value="3_int_ext_ext" selected>3 fotos (1.1 INTERNA / 1.2 EXTERNA / 1.3 EXTERNA)</option>
+        </select>
+
+        <button class="btn-success" id="btnStart" style="margin-top: 16px; padding: 18px; font-size: 1.1rem;">🚀 INICIAR VISTORIA</button>
+        
+        <div id="restoreMsg" style="margin-top: 16px; color: var(--warning); text-align: center; font-weight: bold; display: none;">
+            ⚠️ Sessão anterior recuperada! Clique em Iniciar para continuar.
+        </div>
+    </div>
+
+    <div class="card hidden" id="captureSection">
+        <div class="card-header">📸 Coleta em Campo</div>
+
+        <div class="capture-layout">
+            <div>
+                <label>Tipo de ponto atual</label>
+                <select id="elementType">
+                    <option value="PV">PV</option>
+                    <option value="CX_DRENAGEM">CX_DRENAGEM</option>
+                    <option value="CX_ESGOTO">CX_ESGOTO</option>
+                    <option value="OUTRO">Outro (digitar...)</option>
+                </select>
+                <input type="text" id="customElementType" class="hidden" placeholder="Ex: CAIXA_AGUA">
+
+                <label>Sequência atual</label>
+                <div class="sequence-box">
+                    <h4 id="seqNameDisplay">1.1 INTERNA</h4>
+                    <span id="seqCountDisplay">Foto 1 de 3</span>
+                </div>
+
+                <label>Condições</label>
+                <div class="checkbox-group">
+                    <label><input type="checkbox" id="cond_obstruida"> 🚧 Obstruída</label>
+                    <label><input type="checkbox" id="cond_lacrada"> 🔒 Lacrada</label>
+                    <label><input type="checkbox" id="cond_afogada"> 💧 Afogada</label>
+                </div>
+
+                <div class="action-buttons">
+                    <button class="btn-danger" id="captureBtn" style="padding: 18px; font-size: 1.2rem;">📸 CAPTURAR FOTO</button>
+                    <button class="btn-warning" id="redoBtn">↺ REFAZER ÚLTIMA</button>
+                </div>
+
+                <div class="bottom-actions">
+                    <button class="btn-outline" id="btnStandbyMan">⏸ PAUSAR CÂMERA</button>
+                    <button class="btn-outline-green" id="finishBtn">✔️ FINALIZAR & ZIP</button>
+                </div>
+            </div>
+
+            <div>
+                <div class="camera-container">
+                    <div class="gps-badge-overlay error" id="gpsIndicator">GPS: Buscando...</div>
+                    <div class="crosshair"></div>
+                    <video id="video" autoplay playsinline></video>
+                    
+                    <div id="standbyOverlay" class="standby-overlay hidden">
+                        <i style="font-style: normal;">💤</i>
+                        <h3>Câmera em Pausa</h3>
+                        <span style="color: var(--text-muted); margin-top: 8px;">Toque para reativar e economizar bateria</span>
+                    </div>
+                </div>
+
+                <div class="gallery-section">
+                    <h4 id="galleryTitle">Fotos capturadas (0)</h4>
+                    <div class="gallery-grid" id="galleryGrid"></div>
+                </div>
+            </div>
+
+            <div>
+                <div class="info-box">
+                    <h4>Localização no mapa</h4>
+                    <div class="map-placeholder"><div class="map-pin">📍</div></div>
+                </div>
+
+                <div class="info-box">
+                    <h4>Informações GPS</h4>
+                    <div class="data-grid">
+                        <span>Latitude:</span> <span id="gpsLat">---</span>
+                        <span>Longitude:</span> <span id="gpsLng">---</span>
+                        <span>Precisão:</span> <span id="gpsAcc">---</span>
+                    </div>
+                </div>
+
+                <div class="info-box">
+                    <h4 class="text-green">Status da Vistoria</h4>
+                    <div class="data-grid">
+                        <span>Projeto:</span> <span id="statProj">---</span>
+                        <span>Fotos tiradas:</span> <span id="statCount">0</span>
+                        <span>Elemento atual:</span> <span id="statElem">---</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <canvas id="highResCanvas" class="hidden"></canvas>
+    <canvas id="thumbCanvas" class="hidden"></canvas>
+
+    <div class="footer-status hidden" id="footerBar">
+        <span style="color: #6ee7b7;"><span id="dbStatus">🟢 Salvo Localmente</span> <span id="footerTime"></span></span>
+        <span>Protegido contra fechamentos ✔️</span>
+    </div>
+
+<script>
+    // ==========================================
+    // SISTEMA DE FALLBACK (PLANO B PARA O DB)
+    // ==========================================
+    const DB_NAME = "GeoCaptureDB";
+    const STORE_NAME = "blobs_store";
+    let db = null;
+    let fallbackMemoryBlobs = []; // RAM caso o DB falhe
+    let isUsingDB = true;
+
+    function initDB() {
+        return new Promise((resolve, reject) => {
+            if (!window.indexedDB) {
+                reject("Navegador não suporta IndexedDB");
+                return;
+            }
+            let request = indexedDB.open(DB_NAME, 1);
+            request.onupgradeneeded = (e) => {
+                let tempDb = e.target.result;
+                if (!tempDb.objectStoreNames.contains(STORE_NAME)) {
+                    tempDb.createObjectStore(STORE_NAME, { keyPath: 'id' });
+                }
+            };
+            request.onsuccess = (e) => { db = e.target.result; resolve(); };
+            request.onerror = (e) => reject(e);
+        });
+    }
+
+    // ==========================================
+    // 2. ESTADO E PERSISTÊNCIA
+    // ==========================================
+    let state = {
+        contadores: {},
+        currentPhotoIndex: 0,
+        photosMetadata: [], 
+        tempoInicio: null,
+    };
+
+    const sequenceRules = {
+        '2_ext_ext': [{ view: 'EXTERNA' }, { view: 'EXTERNA' }],
+        '2_int_ext': [{ view: 'INTERNA' }, { view: 'EXTERNA' }],
+        '3_int_ext_ext': [{ view: 'INTERNA' }, { view: 'EXTERNA' }, { view: 'EXTERNA' }]
+    };
+
+    function salvarEstado() {
+        try {
+            localStorage.setItem('geocapture_state', JSON.stringify(state));
+            document.getElementById('footerTime').innerText = new Date().toLocaleTimeString();
+        } catch(e) {
+            console.warn("Aviso: localStorage bloqueado");
+        }
+    }
+
+    function carregarEstado() {
+        try {
+            let saved = localStorage.getItem('geocapture_state');
+            if (saved) {
+                state = JSON.parse(saved);
+                if (state.photosMetadata.length > 0) {
+                    document.getElementById('restoreMsg').style.display = 'block';
+                }
+            }
+        } catch(e) {}
+    }
+
+    // ==========================================
+    // 3. HARDWARE: CÂMERA (COM FALLBACK) E GPS
+    // ==========================================
+    let localStream = null;
+    let standbyTimeout = null;
+
+    async function iniciarCamera() {
+        try {
+            // Tenta traseira 4K
+            localStream = await navigator.mediaDevices.getUserMedia({ 
+                video: { facingMode: { ideal: "environment" }, width: { ideal: 4096 }, height: { ideal: 2160 } } 
+            });
+        } catch(e) {
+            try {
+                // Fallback para Webcam comum
+                localStream = await navigator.mediaDevices.getUserMedia({ video: true });
+            } catch(e2) {
+                alert("Erro: Câmera não detectada. Certifique-se de que o site está usando HTTPS ou rodando em um servidor local.");
+                return;
+            }
+        }
+        document.getElementById('video').srcObject = localStream;
+        document.getElementById('standbyOverlay').classList.add('hidden');
+        document.getElementById('captureBtn').disabled = false;
+        resetarStandbyTimer();
+    }
+
+    function pararCamera() {
+        if (localStream) {
+            localStream.getTracks().forEach(t => t.stop());
+            localStream = null;
+        }
+        document.getElementById('standbyOverlay').classList.remove('hidden');
+        document.getElementById('captureBtn').disabled = true;
+    }
+
+    function resetarStandbyTimer() {
+        clearTimeout(standbyTimeout);
+        if (localStream) {
+            standbyTimeout = setTimeout(pararCamera, 3 * 60 * 1000);
+        }
+    }
+
+    function iniciarGPS() {
+        if ("geolocation" in navigator) {
+            navigator.geolocation.watchPosition((pos) => {
+                let badge = document.getElementById('gpsIndicator');
+                badge.innerText = "GPS: Ativo";
+                badge.classList.remove('error');
+                badge.classList.add('active');
+                
+                document.getElementById('gpsLat').innerText = pos.coords.latitude.toFixed(6);
+                document.getElementById('gpsLng').innerText = pos.coords.longitude.toFixed(6);
+                document.getElementById('gpsAcc').innerText = `±${Math.round(pos.coords.accuracy)} m`;
+            }, () => {
+                let badge = document.getElementById('gpsIndicator');
+                badge.innerText = "GPS: Sem Sinal";
+                badge.classList.remove('active');
+                badge.classList.add('error');
+            }, { enableHighAccuracy: true });
+        }
+    }
+
+    // ==========================================
+    // 4. LÓGICA DE UI E PREVENÇÃO DE CRASHES
+    // ==========================================
+    function getSiglaEContador() {
+        let selectValue = document.getElementById('elementType').value;
+        let sigla = selectValue;
+        
+        if (selectValue === 'OUTRO') {
+            let customText = document.getElementById('customElementType').value.trim();
+            sigla = customText ? customText.toUpperCase().replace(/\s+/g, '_') : 'PONTO';
+        }
+
+        if (!state.contadores[sigla]) {
+            state.contadores[sigla] = parseInt(document.getElementById('startCount').value) || 1;
+        }
+        return { sigla, numero: state.contadores[sigla] };
+    }
+
+    function atualizarInterface() {
+        let info = getSiglaEContador();
+        let seq = sequenceRules[document.getElementById('photosPerItem').value];
+        
+        if (state.currentPhotoIndex >= seq.length) state.currentPhotoIndex = 0;
+        let step = seq[state.currentPhotoIndex];
+        
+        document.getElementById('seqNameDisplay').innerText = `1.${state.currentPhotoIndex + 1} ${step.view}`;
+        document.getElementById('seqCountDisplay').innerText = `Foto ${state.currentPhotoIndex + 1} de ${seq.length}`;
+        document.getElementById('statCount').innerText = state.photosMetadata.length;
+        document.getElementById('statElem').innerText = `${info.sigla} #${info.numero}`;
+        document.getElementById('statProj').innerText = document.getElementById('projectName').value;
+        document.getElementById('galleryTitle').innerText = `Fotos capturadas (${state.photosMetadata.length})`;
+        
+        renderizarGaleria();
+    }
+
+    function renderizarGaleria() {
+        let grid = document.getElementById('galleryGrid');
+        grid.innerHTML = '';
+        
+        state.photosMetadata.forEach(meta => {
+            let card = document.createElement('div');
+            card.className = 'thumb-card';
+            card.innerHTML = `
+                <span class="thumb-badge">${meta.stepNum}</span>
+                <img src="${meta.thumbDataUrl}" alt="${meta.viewName}">
+                <div class="thumb-label">${meta.viewName}</div>
+            `;
+            grid.appendChild(card);
+        });
+        grid.scrollLeft = grid.scrollWidth;
+    }
+
+    // ==========================================
+    // 5. CAPTURAR, REFAZER E FINALIZAR SEGUROS
+    // ==========================================
+    async function tirarFoto() {
+        let video = document.getElementById('video');
+        if (!video.videoWidth) return;
+        
+        let canvasHigh = document.getElementById('highResCanvas');
+        let ctxHigh = canvasHigh.getContext('2d');
+        canvasHigh.width = video.videoWidth;
+        canvasHigh.height = video.videoHeight;
+        ctxHigh.drawImage(video, 0, 0, canvasHigh.width, canvasHigh.height);
+        
+        let canvasThumb = document.getElementById('thumbCanvas');
+        let ctxThumb = canvasThumb.getContext('2d');
+        let thumbWidth = 150;
+        let thumbHeight = (canvasHigh.height / canvasHigh.width) * thumbWidth;
+        canvasThumb.width = thumbWidth;
+        canvasThumb.height = thumbHeight;
+        ctxThumb.drawImage(video, 0, 0, thumbWidth, thumbHeight);
+        
+        let thumbDataUrl = canvasThumb.toDataURL('image/jpeg', 0.5); 
+        
+        let info = getSiglaEContador();
+        let seq = sequenceRules[document.getElementById('photosPerItem').value];
+        let step = seq[state.currentPhotoIndex];
+        let idUnico = Date.now();
+        let fileName = `${info.numero}_${info.sigla}_1.${state.currentPhotoIndex+1}_${step.view}.jpg`;
+
+        let siglaAtualBackup = info.sigla;
+        let indexAtualBackup = state.currentPhotoIndex;
+        let numeroAtualBackup = info.numero;
+
+        const blob = await new Promise(resolve => canvasHigh.toBlob(resolve, 'image/jpeg', 0.85));
+        
+        // Salva no DB ou na RAM (Fallback)
+        if (isUsingDB) {
+            let tx = db.transaction(STORE_NAME, "readwrite");
+            tx.objectStore(STORE_NAME).put({ id: idUnico, blob: blob, fileName: fileName });
+        } else {
+            fallbackMemoryBlobs.push({ id: idUnico, blob: blob, fileName: fileName });
+        }
+
+        state.photosMetadata.push({
+            id: idUnico, fileName: fileName, thumbDataUrl: thumbDataUrl, viewName: step.view,
+            stepNum: `1.${state.currentPhotoIndex+1}`, siglaOrigem: siglaAtualBackup,
+            indexOrigem: indexAtualBackup, numeroOrigem: numeroAtualBackup
+        });
+
+        state.currentPhotoIndex++;
+        if (state.currentPhotoIndex >= seq.length) {
+            state.currentPhotoIndex = 0;
+            state.contadores[info.sigla]++;
+            document.querySelectorAll('.checkbox-group input').forEach(cb => cb.checked = false);
+        }
+
+        salvarEstado();
+        atualizarInterface();
+        resetarStandbyTimer();
+    }
+
+    async function refazerUltima() {
+        if (state.photosMetadata.length === 0) return;
+        
+        let ultima = state.photosMetadata.pop();
+        
+        if (isUsingDB) {
+            let tx = db.transaction(STORE_NAME, "readwrite");
+            tx.objectStore(STORE_NAME).delete(ultima.id);
+        } else {
+            fallbackMemoryBlobs = fallbackMemoryBlobs.filter(b => b.id !== ultima.id);
+        }
+        
+        let selectElemento = document.getElementById('elementType');
+        let inputCustomizado = document.getElementById('customElementType');
+        
+        let isStandard = Array.from(selectElemento.options).some(opt => opt.value === ultima.siglaOrigem);
+        if (isStandard) {
+            selectElemento.value = ultima.siglaOrigem;
+            inputCustomizado.classList.add('hidden');
+        } else {
+            selectElemento.value = 'OUTRO';
+            inputCustomizado.value = ultima.siglaOrigem;
+            inputCustomizado.classList.remove('hidden');
+        }
+
+        state.currentPhotoIndex = ultima.indexOrigem;
+        state.contadores[ultima.siglaOrigem] = ultima.numeroOrigem;
+
+        salvarEstado();
+        atualizarInterface();
+    }
+
+    async function finalizarProjeto() {
+        if (state.photosMetadata.length === 0) { alert("Nenhuma foto tirada!"); return; }
+        
+        document.getElementById('finishBtn').innerText = "⏳ GERANDO ZIP...";
+        document.getElementById('finishBtn').disabled = true;
+
+        let zipFile = new JSZip();
+        
+        if (isUsingDB) {
+            let tx = db.transaction(STORE_NAME, "readonly");
+            let request = tx.objectStore(STORE_NAME).getAll();
+            request.onsuccess = async () => {
+                let blobsNoBD = request.result;
+                for (let item of blobsNoBD) zipFile.file(item.fileName, item.blob);
+                gerarEBaixarZip(zipFile);
+            };
+        } else {
+            for (let item of fallbackMemoryBlobs) zipFile.file(item.fileName, item.blob);
+            gerarEBaixarZip(zipFile);
+        }
+    }
+
+    async function gerarEBaixarZip(zipFile) {
+        const content = await zipFile.generateAsync({ type: "blob" });
+        let link = document.createElement('a');
+        link.href = URL.createObjectURL(content);
+        link.download = `${document.getElementById('projectName').value}.zip`;
+        link.click();
+        
+        if (isUsingDB) {
+            let tx = db.transaction(STORE_NAME, "readwrite");
+            tx.objectStore(STORE_NAME).clear();
+        }
+        fallbackMemoryBlobs = [];
+        localStorage.removeItem('geocapture_state');
+        state.photosMetadata = [];
+        
+        alert("✔️ Exportado com Sucesso!");
+        location.reload();
+    }
+
+    // ==========================================
+    // INICIALIZAÇÃO "À PROVA DE BALAS"
+    // ==========================================
+    window.onload = async () => {
+        // Tenta iniciar o Banco de Dados, se falhar, vai pra RAM e avisa o usuário.
+        try {
+            await initDB();
+        } catch (e) {
+            isUsingDB = false;
+            console.warn("DB Falhou, rodando na RAM:", e);
+        }
+
+        carregarEstado();
+        
+        // Função segura para o botão INICIAR
+        document.getElementById('btnStart').onclick = async () => {
+            document.getElementById('configSection').classList.add('hidden');
+            document.getElementById('captureSection').classList.remove('hidden');
+            document.getElementById('footerBar').classList.remove('hidden');
+            
+            if (!isUsingDB) {
+                document.getElementById('dbStatus').innerText = "⚠️ Salvo na RAM (Não feche a aba)";
+                document.getElementById('dbStatus').style.color = "var(--warning)";
+            }
+
+            atualizarInterface();
+            await iniciarCamera();
+            iniciarGPS();
+        };
+
+        // Eventos padrões
+        document.getElementById('captureBtn').onclick = tirarFoto;
+        document.getElementById('redoBtn').onclick = refazerUltima;
+        document.getElementById('finishBtn').onclick = finalizarProjeto;
+        
+        let selectElemento = document.getElementById('elementType');
+        let inputCustomizado = document.getElementById('customElementType');
+        
+        selectElemento.addEventListener('change', () => {
+            if (selectElemento.value === 'OUTRO') {
+                inputCustomizado.classList.remove('hidden');
+                inputCustomizado.focus();
+            } else {
+                inputCustomizado.classList.add('hidden');
+            }
+            atualizarInterface();
+        });
+        
+        inputCustomizado.addEventListener('input', atualizarInterface);
+        document.getElementById('photosPerItem').addEventListener('change', atualizarInterface);
+        
+        document.getElementById('standbyOverlay').onclick = iniciarCamera;
+        document.getElementById('btnStandbyMan').onclick = pararCamera;
+        document.body.addEventListener('click', resetarStandbyTimer);
+    };
+
+</script>
+</body>
+</html>
